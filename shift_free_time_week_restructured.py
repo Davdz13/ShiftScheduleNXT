@@ -1,288 +1,300 @@
-import streamlit as st
-from datetime import datetime, timedelta
-from collections import defaultdict
+from datetime import date, datetime, time, timedelta
 import pandas as pd
+import streamlit as st
 
-# Constants for scheduling logic
-START_DATE = datetime(2025, 8, 11)
-NUM_WEEKS = 6
-DAYS_PER_WEEK = 7
+# ============================================================
+# 1. FIXED SHIFT ROTATION
+# ============================================================
 
-# Define shift start and end hours (24-hour format)
-shift_times = {
-    'E': (6, 14),   # Early: 6am - 2pm
-    'N': (0, 8),    # Night: 12am - 8am
-    'D': (12, 20),  # Day: 12pm - 8pm
-    'L': (18, 2),   # Late: 6pm - 2am next day
-    '9 to 5': (9, 17)    # Regular: 9am - 5pm (Mon–Fri only)
+st.set_page_config(page_title="NXT Shift Calendar 2027", page_icon="📅", layout="wide")
+
+# Every team advances one cycle day per calendar day, starting on 01/02/2027.
+START_DATE = date(2027, 2, 1)
+CYCLE = ("E", "E", "D", "D", "L", "L", "-", "-", "-", "-")
+START_DAY = {"A": 5, "B": 7, "D": 1, "E": 9, "F": 3}
+
+# Late is an overnight shift: 22:30 on the listed date to 07:00 NEXT day.
+SHIFT_TIMES = {
+    "E": (time(6, 30), time(15, 0)),
+    "D": (time(14, 30), time(23, 0)),
+    "L": (time(22, 30), time(7, 0)),
+}
+COLORS = {
+    "E": "background-color:#ADD8E6;color:#00008B;",
+    "D": "background-color:#90EE90;color:#006400;",
+    "L": "background-color:#FFFF99;color:#665500;",
 }
 
-# Sleep time restrictions per shift type
-sleep_hours = {
-    'N': set(range(9, 18)),
-    'L': set(range(3, 12)),
-    'E': set(range(22, 24)).union(range(0, 4))
+# ============================================================
+# 2. SLEEP PROFILES
+# ============================================================
+
+# All times are local wall-clock times, and are editable in Custom mode.
+# Early: sleep begins on the PREVIOUS day, waking on the Early workday.
+# Day: sleep begins AFTER the Day shift (typically after midnight).
+# Late: sleep begins AFTER the Late shift ends the following morning.
+# Profile values are examples, not medical or occupational recommendations.
+SLEEP_PROFILES = {
+    "Default": {
+        "early_bed": "22:00", "early_wake": "06:00",
+        "day_bed": "00:00", "day_wake": "08:00",
+        "late_bed": "08:00", "late_wake": "16:00",
+    },
+    "Early Bird": {
+        "early_bed": "21:00", "early_wake": "05:00",
+        "day_bed": "00:00", "day_wake": "07:00",
+        "late_bed": "08:00", "late_wake": "14:00",
+    },
+    "Night Owl": {
+        "early_bed": "23:30", "early_wake": "06:00",
+        "day_bed": "01:00", "day_wake": "09:00",
+        "late_bed": "09:00", "late_wake": "17:00",
+    },
 }
 
-# Hours generally considered free for socializing
-usual_hours = set(range(10, 24)).union(range(0, 2))
 
-# The 6-week static schedule that rotates among shifts
-static_schedule = [
-    {0: ['D'], 1: ['L'], 2: [], 3: ['N'], 4: ['N'], 5: ['N'], 6: ['N']},
-    {0: [], 1: [], 2: [], 3: ['D'], 4: ['L'], 5: ['L'], 6: ['L']},
-    {0: ['L'], 1: [], 2: ['L'], 3: ['L'], 4: [], 5: [], 6: []},
-    {0: ['N'], 1: ['N'], 2: ['N'], 3: [], 4: [], 5: ['E'], 6: ['E']},
-    {0: ['E'], 1: ['D'], 2: ['D'], 3: [], 4: ['D'], 5: ['D'], 6: ['D']},
-    {0: [], 1: ['E'], 2: ['E'], 3: ['E'], 4: ['E'], 5: [], 6: []},
-]
+def parse_clock(text):
+    """Convert a preset HH:MM string into a time object."""
+    return datetime.strptime(text, "%H:%M").time()
 
-# Map shift labels (A–F) to their respective starting weeks
-shift_to_week = {
-    'A': 1,
-    'B': 3,
-    'C': 5,
-    'D': 2,
-    'E': 4,
-    'F': 6
-}
 
-# Function to generate the full list of dates in the schedule
-def generate_dates(start_date, num_weeks=NUM_WEEKS):
-        return [start_date + timedelta(days=i) for i in range(num_weeks * DAYS_PER_WEEK)]
-
-def rotate_schedule(shift_letter, num_weeks=NUM_WEEKS):
-    if shift_letter == '9 to 5':
-        # 9 to 5 is a standard M-F workweek, no rotation needed
-        return [{} for _ in range(num_weeks)]
-    
-    start_week_index = shift_to_week[shift_letter] - 1
-    full_schedule = []
-    for i in range(num_weeks):
-        week_index = (start_week_index + i) % NUM_WEEKS
-        full_schedule.append(static_schedule[week_index])
-    return full_schedule
-
-# Expand a shift into its actual working hours
-def expand_shift_hours(shift_code):
-    start, end = shift_times[shift_code]
-    if end > start:
-        return set(range(start, end))
-    else:
-        return set(range(start, 24)).union(range(0, end))
-
-# Build the busy schedule map per person based on their shift rotation
-def build_busy_map(person_shift_letter, start_date):
-    busy_by_date = {}
-    days_between = (start_date - START_DATE.date()).days
-    num_weeks_to_generate = NUM_WEEKS + max(0, days_between // 7)
-    dates = generate_dates(START_DATE, num_weeks=num_weeks_to_generate)
-
-    if person_shift_letter == '9 to 5':
-        for date in dates:
-            weekday = date.weekday()
-            busy_hours = expand_shift_hours('9 to 5') if weekday < 5 else set()
-            busy_by_date[date.date()] = {
-                "shift": ['9 to 5'] if weekday < 5 else [],
-                "busy": busy_hours,
-                "filters": set()
-            }
-    else:
-        schedule = rotate_schedule(person_shift_letter, num_weeks=num_weeks_to_generate)
-        for week_index, week_schedule in enumerate(schedule):
-            for day_index in range(DAYS_PER_WEEK):
-                date_index = week_index * DAYS_PER_WEEK + day_index
-                current_date = dates[date_index].date()
-                shifts_today = week_schedule.get(day_index, [])
-
-                busy_hours = set()
-                for shift in shifts_today:
-                    busy_hours.update(expand_shift_hours(shift))
-
-                busy_by_date[current_date] = {
-                    "shift": shifts_today,
-                    "busy": busy_hours.copy(),
-                    "filters": set()
-                }
-
-        for date in [d.date() for d in dates]:
-            if date not in busy_by_date:
-                busy_by_date[date] = {"shift": [], "busy": set(), "filters": set()}
-
-    return busy_by_date
-
-# Apply sleep filters and late-night overflow logic
-def apply_sleep_filters(busy_map):
-    dates = sorted(busy_map.keys())
-    for i, date in enumerate(dates):
-        shifts_today = busy_map[date]["shift"]
-
-        if 'N' in shifts_today:
-            busy_map[date]["filters"].update(sleep_hours['N'])
-            if i > 0:
-                busy_map[dates[i - 1]]["filters"].update(sleep_hours['N'])
-
-            # NEW: if tomorrow is a day off, remove late night filters
-            if i + 1 < len(dates):
-                shifts_tomorrow = busy_map[dates[i + 1]]["shift"]
-                if not shifts_tomorrow:
-                    busy_map[date]["filters"].difference_update({0, 1})
-
-        if 'L' in shifts_today:
-            if i + 1 < len(dates):
-                busy_map[dates[i + 1]]["filters"].update(sleep_hours['L'])
-            next_day = date + timedelta(days=1)
-            if next_day in busy_map:
-                busy_map[next_day]["busy"].update({0, 1})
-
-        if 'E' in shifts_today:
-            if i > 0:
-                busy_map[dates[i - 1]]["filters"].update(sleep_hours['E'])
-
-        if i + 1 < len(dates):
-            shifts_tomorrow = busy_map[dates[i + 1]]["shift"]
-            if '9 to 5' in shifts_tomorrow:
-                busy_map[date]["filters"].update(set(range(0, 8)))
-
-    return busy_map
-
-# Compute hours where all selected people are free
-def compute_shared_free_times(people):
-    shared_free_by_date = {}
-    all_dates = sorted(next(iter(people.values())).keys())
-
-    for date in all_dates:
-        available_hours = usual_hours.copy()
-
-        for person in people:
-            busy = people[person][date]["busy"]
-            filters = people[person][date]["filters"]
-            unavailable = busy.union(filters)
-            available_hours -= unavailable
-
-        shared_free_by_date[date] = sorted(available_hours)
-
-    return shared_free_by_date
-
-# Group hours into ranges, supporting wrap-around (e.g. 22, 23, 0, 1)
-def group_hours_to_ranges(hours):
-    if not hours:
-        return []
-    hours = sorted(hours)
-
-    # Handle wrap-around from evening into early morning (e.g., 18–1)
-    wrapped = False
-    if 0 in hours or 1 in hours:
-        if any(h >= 18 for h in hours):
-            wrapped = True
-            hours += [h + 24 for h in hours if h < 2]  # shift early hours for correct grouping
-            hours = sorted(set(hours))
-
-    ranges = []
-    start = hours[0]
-    for i in range(1, len(hours)):
-        if hours[i] != hours[i - 1] + 1:
-            end = hours[i - 1] + 1
-            ranges.append(f"{start % 24}:00-{end % 24}:00")
-            start = hours[i]
-    ranges.append(f"{start % 24}:00-{(hours[-1] + 1) % 24}:00")
-
-    return ranges
-
-# Generate annotated calendar with shifts and shared free time
-def annotate_schedule_with_shifts_and_weeks(people, shared_free_times, start_from):
-    annotated_output = []
-    all_dates = sorted(next(iter(people.values())).keys())
-    min_date=datetime(2025, 8, 11).date()
-    filtered_dates = [d for d in all_dates if d >= start_from and d>= min_date]
-
-    for i, date in enumerate(filtered_dates):
-        day_record = {"Date": f"{date.strftime('%a')} ({date.strftime('%d-%b-%y')})"}
-        free_time = shared_free_times.get(date, [])
-        day_record["Shared Free Hours"] = ', '.join(group_hours_to_ranges(free_time)) if free_time else "No free hours"
-
-        shifts_today = {}
-        shifts_next_day = {}
-
-        for idx, person in enumerate(people):
-            shift = ', '.join(people[person][date]["shift"]) or "-"
-            shift_code = person.split('(')[-1].strip(')')
-            day_record[f"Shift {shift_code}"] = f"{shift}"
-
-            if shift_code in shift_to_week:
-                person_index = (shift_to_week[shift_code] - 1 + (list(all_dates).index(date) // 7)) % 6 + 1
-                day_record[f"Week {shift_code}"] = f"Week {person_index}"
-
-            shifts_today[shift_code] = shift
-
-            if i + 1 < len(filtered_dates):
-                next_day = filtered_dates[i + 1]
-                next_shift = ', '.join(people[person][next_day]["shift"]) or "-"
-                shifts_next_day[shift_code] = next_shift
-
-        sleepover_possible = (
-            any(h in free_time for h in [20, 21, 22, 23, 0, 1]) and
-            all('N' not in shifts_next_day.get(code, '') for code in shifts_next_day)
+def profile_times(profile_name, person_index):
+    """Display a sleep profile selector and return six configurable times."""
+    preset = SLEEP_PROFILES["Default"] if profile_name == "Custom" else SLEEP_PROFILES[profile_name]
+    if profile_name != "Custom":
+        st.caption("Preset rest times are shown below. Choose Custom to edit them.")
+        st.write(
+            f"Before Early: {preset['early_bed']}–{preset['early_wake']} (next day) | "
+            f"After Day: {preset['day_bed']}–{preset['day_wake']} | "
+            f"After Late: {preset['late_bed']}–{preset['late_wake']}"
         )
-        day_record["Sleepover?"] = "✅" if sleepover_possible else "❌"
+        return {key: parse_clock(value) for key, value in preset.items()}
 
-        annotated_output.append(day_record)
+    # Separate keys per person allow different sleep habits for the same team.
+    first, second = st.columns(2)
+    with first:
+        early_bed = st.time_input("Before Early: bedtime (previous day)", value=parse_clock(preset["early_bed"]), step=1800, key=f"early_bed_{person_index}")
+        day_bed = st.time_input("After Day: bedtime", value=parse_clock(preset["day_bed"]), step=1800, key=f"day_bed_{person_index}")
+        late_bed = st.time_input("After Late: bedtime (next day)", value=parse_clock(preset["late_bed"]), step=1800, key=f"late_bed_{person_index}")
+    with second:
+        early_wake = st.time_input("Before Early: wake-up (workday)", value=parse_clock(preset["early_wake"]), step=1800, key=f"early_wake_{person_index}")
+        day_wake = st.time_input("After Day: available again", value=parse_clock(preset["day_wake"]), step=1800, key=f"day_wake_{person_index}")
+        late_wake = st.time_input("After Late: available again (next day)", value=parse_clock(preset["late_wake"]), step=1800, key=f"late_wake_{person_index}")
+    return {
+        "early_bed": early_bed, "early_wake": early_wake,
+        "day_bed": day_bed, "day_wake": day_wake,
+        "late_bed": late_bed, "late_wake": late_wake,
+    }
 
-    return pd.DataFrame(annotated_output)
 
-# Streamlit user interface
-st.title("thank u, NXT: Free Time Calendar")
-st.image("nxt_shift_schedule (2).png", caption="NXT 6-week Schedule", use_container_width=True)
-st.write("Compare shifts and find overlapping free hours across 6 weeks.")
+# ============================================================
+# 3. SHIFT AND DATETIME CALCULATIONS
+# ============================================================
 
-num_people = st.number_input("How many people?", min_value=1, max_value=6, value=1)
-input_data = []
+def get_shift(team, day):
+    """Return the team's shift using the continuous 10-day rotation."""
+    return CYCLE[(START_DAY[team] - 1 + (day - START_DATE).days) % 10]
 
-for i in range(num_people):
-    shift = st.selectbox(f"Shift code for Person {i+1} (A–F or 9 to 5)", options=list(shift_to_week.keys()) + ['9 to 5'], key=f"shift_{i}")
-    input_data.append(shift)
 
-selected_date = st.date_input(
-    "Start from date (dd-mm-yy)",
-    value=max(datetime.today().date(), datetime(2025, 8, 11).date()),
-    format="DD-MM-YYYY"
-)
+def shift_interval(team, day):
+    """Return [start, end) datetimes; overnight shifts end the next day."""
+    shift = get_shift(team, day)
+    if shift == "-":
+        return None
+    start_clock, end_clock = SHIFT_TIMES[shift]
+    start = datetime.combine(day, start_clock)
+    end = datetime.combine(day, end_clock)
+    if end <= start:
+        end += timedelta(days=1)
+    return start, end
 
-col1, = st.columns(1)
-with col1:
+
+def shift_label(team, day):
+    """Show shift code, working hours and next-day end date for Late."""
+    interval = shift_interval(team, day)
+    if interval is None:
+        return "Off"
+    start, end = interval
+    label = f"{get_shift(team, day)} {start:%H:%M}-{end:%H:%M}"
+    if end.date() != day:
+        label += f" of {end:%d/%m}"
+    return label
+
+
+def rest_interval(shift, work_start, work_end, settings):
+    """Build one sleep interval for the shift, anchored to its real dates.
+
+    A Day bedtime at 00:00 is interpreted as midnight AFTER the shift.
+    A Late rest window is always anchored to the day Late FINISHES.
+    """
+    if shift == "E":
+        start = datetime.combine(work_start.date() - timedelta(days=1), settings["early_bed"])
+        end = datetime.combine(work_start.date(), settings["early_wake"])
+    else:
+        if shift == "D":
+            bed, wake = settings["day_bed"], settings["day_wake"]
+        else:
+            bed, wake = settings["late_bed"], settings["late_wake"]
+        # After-work sleep starts on the shift end date or the next date.
+        start = datetime.combine(work_end.date(), bed)
+        if start < work_end:
+            start += timedelta(days=1)
+        end = datetime.combine(start.date(), wake)
+        if end <= start:
+            end += timedelta(days=1)
+    # Reject inconsistent settings rather than treating them as a negative interval.
+    if end <= start:
+        return None
+    return start, end
+
+
+def get_unavailable(team, first_day, last_day, sleep_settings):
+    """Return occupied 30-minute slot starts over an inclusive date range.
+
+    A slot is unavailable if ANY part overlaps work or optional rest.
+    Generate surrounding days to capture previous-day Late and sleep spillover.
+    """
+    window_start = datetime.combine(first_day, time.min)
+    window_end = datetime.combine(last_day + timedelta(days=1), time.min)
+    intervals = []
+    for n in range(-3, (last_day - first_day).days + 4):
+        work_day = first_day + timedelta(days=n)
+        work = shift_interval(team, work_day)
+        if work is None:
+            continue
+        start, end = work
+        intervals.append((start, end))
+        if sleep_settings is not None:
+            rest = rest_interval(get_shift(team, work_day), start, end, sleep_settings)
+            if rest is not None:
+                intervals.append(rest)
+
+    # Half-hour blocks: 00:00, 00:30, ... 23:30.
+    busy = set()
+    for start, end in intervals:
+        left, right = max(start, window_start), min(end, window_end)
+        if left >= right:
+            continue
+        slot = window_start + timedelta(minutes=30 * max(0, int((left - window_start).total_seconds() // 1800)))
+        while slot < right:
+            if slot + timedelta(minutes=30) > left:
+                busy.add(slot)
+            slot += timedelta(minutes=30)
+    return busy
+
+
+def format_ranges(slots):
+    """Combine adjacent half-hour slots into readable HH:MM-HH:MM ranges."""
+    if not slots:
+        return "No shared free hours"
+    ordered = sorted(slots)
+    ranges = []
+    first = previous = ordered[0]
+    for current in ordered[1:]:
+        if current != previous + timedelta(minutes=30):
+            ranges.append((first, previous + timedelta(minutes=30)))
+            first = current
+        previous = current
+    ranges.append((first, previous + timedelta(minutes=30)))
+    return ", ".join(f"{start:%H:%M}-{end:%H:%M}" for start, end in ranges)
+
+
+def build_calendar(people, first_day, num_days, social_start, social_end, show_sleepover):
+    """Compare people individually, including their own sleep profile."""
+    last_day = first_day + timedelta(days=num_days - 1)
+    # Include tomorrow so the sleepover test sees the next morning.
+    busy_maps = [get_unavailable(p["team"], first_day, last_day + timedelta(days=1), p["sleep"]) for p in people]
+    records = []
+    for offset in range(num_days):
+        day = first_day + timedelta(days=offset)
+        row = {"Date": day.strftime("%a (%d-%b-%Y)")}
+        for index, person in enumerate(people, start=1):
+            row[f"Person {index} ({person['team']})"] = shift_label(person["team"], day)
+
+        # A social window can cross midnight, e.g. 18:00 to 02:00.
+        # Slots after midnight are shown under the calendar date they occur on.
+        free = []
+        for halfhour in range(48):
+            slot = datetime.combine(day, time.min) + timedelta(minutes=30 * halfhour)
+            minute = halfhour * 30
+            if social_start == social_end:
+                allowed = True  # Equal boundaries mean a full 24-hour window.
+            elif social_start < social_end:
+                allowed = social_start <= minute < social_end
+            else:
+                allowed = minute >= social_start or minute < social_end
+            if allowed and all(slot not in busy for busy in busy_maps):
+                free.append(slot)
+        row["Shared Free Hours"] = format_ranges(free)
+
+        if show_sleepover:
+            # Conservative heuristic: 20:00-08:00 uninterrupted availability.
+            # This is independent of the selected social-hours display window.
+            night = datetime.combine(day, time(20))
+            overnight_slots = [night + timedelta(minutes=30 * i) for i in range(24)]
+            row["Sleepover?"] = "✅" if all(all(s not in busy for s in overnight_slots) for busy in busy_maps) else "❌"
+        records.append(row)
+    return pd.DataFrame(records)
+
+
+def highlight(value):
+    """Apply the requested shift colors to each team's calendar cells."""
+    return COLORS.get(value[:1], "") if isinstance(value, str) else ""
+
+
+# ============================================================
+# 4. STREAMLIT USER INTERFACE
+# ============================================================
+
+st.title("NXT Shift Calendar | 2027 Rotation")
+st.caption("From 01/02/2027 · 2 Early → 2 Day → 2 Late → 4 Off · 10-day continuous cycle")
+st.write("🔵 Early 06:30-15:00 | 🟢 Day 14:30-23:00 | 🟡 Late 22:30-07:00 next day")
+
+num_people = st.number_input("How many people?", min_value=1, max_value=6, value=2)
+teams = [st.selectbox(f"Shift code for Person {i + 1}", list(START_DAY), key=f"team_{i}") for i in range(num_people)]
+left, right = st.columns(2)
+with left:
+    selected_date = st.date_input("Start from date", value=max(date.today(), START_DATE), min_value=START_DATE, format="DD-MM-YYYY")
+with right:
+    num_days = st.number_input("Number of days to display", min_value=1, max_value=365, value=42)
+
+people = [{"team": team, "sleep": None} for team in teams]
+with st.expander("Availability settings", expanded=True):
+    apply_sleep = st.checkbox("Apply sleep/rest filters", value=True)
+    if apply_sleep:
+        st.caption("Choose a separate sleep profile for each person. Custom lets you edit bedtime and availability times.")
+        for index, person in enumerate(people):
+            with st.expander(f"Person {index + 1} ({person['team']}) sleep profile", expanded=(index == 0)):
+                profile = st.selectbox("Sleep Profile", ["Default", "Early Bird", "Night Owl", "Custom"], key=f"profile_{index}")
+                person["sleep"] = profile_times(profile, index)
+
+    st.markdown("**Social hours (30-minute precision)**")
+    # Use minutes since midnight; 24:00 is supported as an end boundary.
+    starts = list(range(0, 1440, 30))
+    ends = list(range(0, 1441, 30))
+    social_left, social_right = st.columns(2)
+    with social_left:
+        social_start = st.selectbox("Social hours start", starts, index=20, format_func=lambda m: f"{m // 60:02d}:{m % 60:02d}")
+    with social_right:
+        social_end = st.selectbox("Social hours end (exclusive)", ends, index=48, format_func=lambda m: f"{m // 60:02d}:{m % 60:02d}")
     show_sleepover = st.checkbox("Show Sleepover Column", value=False)
 
-if st.button("Show Shared Calendar"):
-    people = {
-        f"P{i+1} ({shift})": apply_sleep_filters(build_busy_map(shift, selected_date))
-        for i, shift in enumerate(input_data)
+# Keep the action and download together so changing a setting does not erase
+# the results when Streamlit reruns after clicking the download button.
+if st.button("Show Shared Calendar", type="primary"):
+    st.session_state["calendar_request"] = {
+        "people": people, "first_day": selected_date, "num_days": int(num_days),
+        "social_start": social_start, "social_end": social_end,
+        "show_sleepover": show_sleepover,
     }
-    shared_free_times = compute_shared_free_times(people)
-    annotated_df = annotate_schedule_with_shifts_and_weeks(people, shared_free_times, selected_date)
 
-    if not show_sleepover and "Sleepover?" in annotated_df.columns:
-        annotated_df = annotated_df.drop(columns=["Sleepover?"])
-
-    def highlight_cells(val):
-        if isinstance(val, str):
-            if ':00' in val:
-                return 'background-color: #D0F0C0; color: #006400;'
-            elif val.startswith('E'):
-                return 'background-color: #ADD8E6; color: #00008B;'
-            elif val.startswith('D'):
-                return 'background-color: #90EE90; color: #006400;'
-            elif val.startswith('L'):
-                return 'background-color: #FFFF99; color: #8B8000;'
-            elif val.startswith('N'):
-                return 'background-color: #FFA07A; color: #8B0000;'
-            elif val.startswith('9'):
-                return 'background-color: #D3D3D3; color: #2F4F4F;'
-        return ''
-
-    week_cols = [col for col in annotated_df.columns if col.startswith("Week ")]
-    annotated_df = annotated_df.drop(columns=week_cols) 
-    st.dataframe(
-        annotated_df.style.applymap(highlight_cells),
-        use_container_width=True
+if "calendar_request" in st.session_state:
+    request = st.session_state["calendar_request"]
+    df = build_calendar(**request)
+    shift_columns = [col for col in df.columns if col.startswith("Person ")]
+    st.dataframe(df.style.map(highlight, subset=shift_columns), use_container_width=True, hide_index=True)
+    st.download_button(
+        "Download CSV", df.to_csv(index=False).encode("utf-8-sig"),
+        "nxt_shift_calendar_2027.csv", mime="text/csv",
     )
-    st.download_button("Download CSV", annotated_df.to_csv(index=False), "shared_calendar.csv")
+    st.caption("Availability uses 30-minute blocks. Overnight Late shifts occupy the next morning. Sleepover checks 20:00-08:00.")

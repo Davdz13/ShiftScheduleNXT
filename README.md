@@ -1,18 +1,18 @@
 # thank u, NXT – *Free Time Calendar* 🕒
 
-**Hey beautiful people!**  
-Tired of shift work getting in the way of hanging out with your favorite operators?  
-This little Python + Streamlit app helps you **find shared free time** in or across rotating shifts.
+**Hello tired workers.**  
+Remember the previous Shift Schedule site? Well it needed an update, and here it is!  
+This little Python + Streamlit app helps you **find shared free time** in or across rotating shifts, just like last time!
 
-Whether you're trying to plan a group dinner, some well-earned parties, or just need to vibe out with your crew — this tool finds when **you’re all actually free**.
+Whether you're trying to plan a group dinner, some well-earned parties, or just need to vibe out with your crew — this tool still finds when **you’re all actually free**.
 
 ---
 
-## 💡 What Does It Do?
+## 💡 What Does It **STILL** Do?
 
-- ⌛ **Compares shift rotations** (A–F) based on a rolling 6-week schedule
-- 🛌 **Considers sleep hours** for Night, Late, and Early shifts
-- 🔍 **Highlights only social-friendly hours** (no 4am nonsense here)
+- ⌛ **Compares shift rotations** (A–F, RIP C) On a rolling 10-Day Shift Rotation
+- 🛌 **Considers sleep hours** for Late, Day, and Early shifts
+- 🔍 **Highlights only social-friendly hours catered to your tastes** (no 4am nonsense here, unless you're into that)
 - 🗑️ **Displays a calendar** of days, showing when you're all available
 - 🎨 **Color-coded shifts** so you can read the table at a glance
 - 🗓️ **Shows sleepover possibilities** wherever possible
@@ -23,17 +23,19 @@ Whether you're trying to plan a group dinner, some well-earned parties, or just 
 
 ![Shift Schedule Preview](nxt_shift_schedule.png)
 
-Our full 6-week rotation in living color:
+Our full 10-Day Rotation, colored as per the Big Boss:
 
 | Code | Name       | Time Range   | Color     |
 |------|------------|--------------|-----------|
-| E    | Early      | 06:00–14:00  | 🔵 Blue    |
-| D    | Day        | 12:00–20:00  | 🟢 Green   |
-| L    | Late       | 18:00–02:00* | 🟡 Yellow  |
-| N    | Night      | 00:00–08:00  | 🔶 Orange  |
+| E    | Early      | 06:30–15:00  | 🔵 Blue    |
+| D    | Day        | 14:30–23:00  | 🟢 Green   |
+| L    | Late       | 22:30–07:00* | 🟡 Yellow  |
+| O    | Off        | 00:00–24:00  | ⚪ None    |
 
 > *Late shifts actually roll over to the next day!  
-> ~~such a f@$%ing headache.~~
+> ~~such a f@$%ing headache.~~  
+>  The colors don't match... But it's based on this one:  
+![Shift Schedule 2](nxt_shift_schedule_2.png)
 
 ### 🛋️ Sleep Filters Used
 
@@ -41,9 +43,10 @@ These hours are automatically marked as unavailable ("sleep zones") based on shi
 
 | Shift | Sleep Hours (Applied)              |
 |-------|------------------------------------|
-| N     | 09:00 – 18:00 (before & after)     |
-| L     | 03:00 – 12:00 (after)              |
+| L     | 07:00 – 16:00 (Before & After)    |
 | E     | 22:00 – 04:00 (night before only) |
+
+**NEW**✨**!!!**: You can now adjust the Sleep filter hours! No longer bound to a default, you may now choose between 3 different presets or a custom one, catered to your own sleep schedule!
 
 ---
 
@@ -61,14 +64,14 @@ These hours are automatically marked as unavailable ("sleep zones") based on shi
 
 3. 🌐 A browser will open — choose how many people to compare and their shift codes. Done!
 
-Or try it deployed at: [thankunxt.streamlit.app](https://thankunxt.streamlit.app)
+Or try it deployed at: [thankunxtagain.streamlit.app](https://thankunxtagain.streamlit.app)
 
 ---
 
 ## 📈 How It Works
 
-- ⌚ Uses a predefined 6-week repeating schedule (editable in the code)
-- ⏳ Rotates shift weeks based on the selected letter (A-F)
+- ⌚ Uses a predefined 10-Day repeating schedule (editable in the code)
+- ⏳ Rotates shift weeks based on the selected letter (A-F, No longer C, RIP)
 - 🛌 Applies realistic sleep hours so you're not "free" when you should be recovering
 - 🔍 Compares everyone's time and finds the shared overlapping free time
 - 🗓️ Outputs an easy-to-read, color-coded schedule
@@ -76,9 +79,13 @@ Or try it deployed at: [thankunxt.streamlit.app](https://thankunxt.streamlit.app
 ---
 
 ## 🎨 For You
-Cause these shifts are not an excuse to lose contact with your traumabond friends
+Cause these shifts are not an excuse to lose contact with your trauma buds
 
 Made with love, sleep deprivation & logic ♥️
+
+And redone in one night, by me.
+
+Special thanks to [Rafi](https://github.com/Rafizqi64) for the original work. Never thought someone would have to redo it again.
 
 ---
 
