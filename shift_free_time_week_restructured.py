@@ -250,13 +250,13 @@ st.title("NXT Shift Calendar | 2027 Rotation")
 st.caption("From 01/02/2027 · 2 Early → 2 Day → 2 Late → 4 Off · 10-day continuous cycle")
 st.write("🔵 Early 06:30-15:00 | 🟢 Day 14:30-23:00 | 🟡 Late 22:30-07:00 next day")
 
-num_people = st.number_input("How many people?", min_value=1, max_value=6, value=2)
+num_people = st.number_input("How many people?", min_value=1, max_value=6, value=1)
 teams = [st.selectbox(f"Shift code for Person {i + 1}", list(START_DAY), key=f"team_{i}") for i in range(num_people)]
 left, right = st.columns(2)
 with left:
     selected_date = st.date_input("Start from date", value=max(date.today(), START_DATE), min_value=START_DATE, format="DD-MM-YYYY")
 with right:
-    num_days = st.number_input("Number of days to display", min_value=1, max_value=365, value=42)
+    num_days = st.number_input("Number of days to display", min_value=1, max_value=365, value=10)
 
 people = [{"team": team, "sleep": None} for team in teams]
 with st.expander("Availability settings", expanded=True):
